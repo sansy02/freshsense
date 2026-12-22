@@ -2,17 +2,18 @@
 
 @layer base {
   :root {
-    --ease-crisp: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-ui: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  * {
+    border-color: #e4e4e7;
   }
 
   body {
-    font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background-color: #f6f8f5;
-    color: #14201a;
-  }
-
-  h1, h2, h3, .font-display {
-    font-family: 'Plus Jakarta Sans', 'Noto Sans SC', 'Inter', sans-serif;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #fafafa;
+    color: #09090b;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 }
 
@@ -20,11 +21,20 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Crisp, minimal, purposeful transitions */
-@keyframes fs-fade-slide {
+/* Minimal, crisp transitions */
+@keyframes ui-fade-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -32,72 +42,54 @@
   }
 }
 
-@keyframes fs-modal-in {
+@keyframes ui-sheet-in {
   from {
     opacity: 0;
-    transform: scale(0.98) translateY(4px);
+    transform: translateX(16px);
   }
   to {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: translateX(0);
   }
 }
 
-@keyframes fs-toast-in {
+@keyframes ui-dialog-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    scale: 0.97;
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    scale: 1;
   }
 }
 
-.animate-fs-view {
-  animation: fs-fade-slide 200ms var(--ease-crisp) both;
+.animate-ui-view {
+  animation: ui-slide-up 160ms var(--ease-ui) both;
 }
 
-.animate-fs-modal {
-  animation: fs-modal-in 180ms var(--ease-crisp) both;
+.animate-ui-overlay {
+  animation: ui-fade-in 140ms ease both;
 }
 
-.animate-fs-toast {
-  animation: fs-toast-in 180ms var(--ease-crisp) both;
+.animate-ui-sheet {
+  animation: ui-sheet-in 180ms var(--ease-ui) both;
 }
 
-.fs-bar-transition {
-  transition: width 320ms var(--ease-crisp), background-color 180ms ease;
+.animate-ui-dialog {
+  animation: ui-dialog-in 160ms var(--ease-ui) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-fs-view,
-  .animate-fs-modal,
-  .animate-fs-toast {
+  .animate-ui-view,
+  .animate-ui-overlay,
+  .animate-ui-sheet,
+  .animate-ui-dialog {
     animation: none !important;
   }
-  .fs-bar-transition {
-    transition: none !important;
-  }
 }
 
-/* Custom subtle scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #cbd5cd;
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #9fb0a3;
-}
-
-/* Print stylesheet for Shelf Markdown Stickers */
+/* Print stylesheet for Shelf Clearance Stickers */
 @media print {
   body * {
     visibility: hidden;

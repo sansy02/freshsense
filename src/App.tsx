@@ -1,413 +1,216 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  BarChart3,
-  Boxes,
-  CheckCircle2,
-  Globe,
-  Info,
-  LayoutDashboard,
-  Leaf,
-  Plus,
-  RotateCcw,
-  ScanBarcode,
-  Search,
-  Sparkles,
-} from 'lucide-react';
-import { FastAuditView } from './components/FastAuditView';
+import { lazy, Suspense, useState } from 'react';
+import { Plus, RotateCcw } from 'lucide-react';
+import { Toaster } from 'sonner';
+import { AddStockDialog, LogWasteDialog, PrintTagsDialog } from './components/ActionDialogs';
+import { BatchDetailSheet } from './components/BatchDetailSheet';
 import { InventoryLedgerView } from './components/InventoryLedgerView';
-import { MarkdownAdvisorView } from './components/MarkdownAdvisorView';
-import {
-  AddBatchModal,
-  LogWasteModal,
-  MarkdownSimulatorModal,
-  PrintLabelsModal,
-} from './components/Modals';
-import { OverviewView } from './components/OverviewView';
-import { WasteAnalyticsView } from './components/WasteAnalyticsView';
-import { COPY } from './i18n/translations';
+import { TodayQueueView } from './components/TodayQueueView';
+import { Button } from './components/ui/primitives';
 import { useFreshSenseStore } from './store/useFreshSenseStore';
 import type { ActiveTab, BatchItem } from './types/inventory';
 
+const WasteAnalyticsView = lazy(() =>
+  import('./components/WasteAnalyticsView').then((m) => ({ default: m.WasteAnalyticsView })),
+);
+
 export function App() {
   const store = useFreshSenseStore();
-  const { state, kpis, toast } = store;
-  const lang = state.lang;
-  const t = COPY[lang];
+  const { state, kpis } = store;
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
-  const [globalSearch, setGlobalSearch] = useState('');
-  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('today');
+  const [selectedBatchId, setSelectedBatchId] = useState<string | null>(null);
+  const [wasteDialogBatch, setWasteDialogBatch] = useState<BatchItem | null>(null);
+  const [printDialogBatches, setPrintDialogBatches] = useState<BatchItem[] | null>(null);
+  const [showAddStock, setShowAddStock] = useState(false);
 
-  // Active modals
-  const [simulatorBatchId, setSimulatorBatchId] = useState<string | null>(null);
-  const [wasteModalBatch, setWasteModalBatch] = useState<BatchItem | null>(null);
-  const [printBatches, setPrintBatches] = useState<BatchItem[] | null>(null);
-  const [showAddModal, setShowAddModal] = useState(false);
+  const selectedBatch = selectedBatchId
+    ? store.activeBatches.find((b) => b.id === selectedBatchId) ?? null
+    : null;
+  const selectedRec = selectedBatch
+    ? store.recommendationsById.get(selectedBatch.id) ?? null
+    : null;
 
-  // Ctrl+K shortcut focuses search & jumps to ledger
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setActiveTab('inventory');
-        searchInputRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  const urgentBadge = kpis.expiredCount + kpis.pendingMarkdownCount;
 
-  const navItems: Array<{
-    id: ActiveTab;
-    label: string;
-    icon: typeof LayoutDashboard;
-    badge?: number;
-    badgeTone?: 'red' | 'emerald';
-  }> = [
-    { id: 'overview', label: t.navOverview, icon: LayoutDashboard },
-    {
-      id: 'markdown',
-      label: t.navMarkdown,
-      icon: Sparkles,
-      badge: kpis.pendingMarkdownCount || undefined,
-      badgeTone: 'emerald',
-    },
-    {
-      id: 'audit',
-      label: t.navAudit,
-      icon: ScanBarcode,
-      badge:
-        kpis.priorityAuditTotal - kpis.priorityAuditDone > 0
-          ? kpis.priorityAuditTotal - kpis.priorityAuditDone
-          : undefined,
-      badgeTone: 'red',
-    },
-    { id: 'analytics', label: t.navAnalytics, icon: BarChart3 },
-    { id: 'inventory', label: t.navInventory, icon: Boxes },
+  const tabs: Array<{ id: ActiveTab; label: string; count?: number }> = [
+    { id: 'today', label: 'Today', count: urgentBadge > 0 ? urgentBadge : undefined },
+    { id: 'inventory', label: 'Inventory' },
+    { id: 'waste', label: 'Waste Report' },
   ];
 
-  const simulatorBatch = simulatorBatchId
-    ? store.activeBatches.find((b) => b.id === simulatorBatchId) ?? null
-    : null;
-  const simulatorRec = simulatorBatch
-    ? store.recommendationsById.get(simulatorBatch.id) ?? null
-    : null;
-
-  const todayFormatted = new Date().toLocaleDateString(lang === 'zh' ? 'zh-MY' : 'en-MY', {
-    weekday: 'short',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-
   return (
-    <div className="min-h-screen bg-[#F6F8F5] text-[#14201A]">
-      <div className="mx-auto flex min-h-screen max-w-[1520px]">
-        {/* Desktop Sticky Sidebar — footer actions always visible within viewport */}
-        <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-stone-200/80 bg-white px-4 py-5 lg:sticky lg:top-0 lg:flex lg:h-screen">
-          <div>
-            {/* Brand Logo */}
-            <div className="flex items-center gap-2.5 px-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0F5132] text-emerald-200 shadow-xs">
-                <Leaf className="h-5 w-5" />
-              </div>
-              <div>
-                <h1 className="font-display text-base font-extrabold tracking-tight text-stone-950">
-                  FreshSense
-                </h1>
-                <p className="text-[11px] font-medium text-stone-500">{t.brandSub}</p>
-              </div>
-            </div>
-
-            {/* Store Context Pill */}
-            <div className="mt-5 rounded-xl border border-stone-200/80 bg-[#F7F9F6] px-3 py-2.5">
-              <div className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span className="text-[11px] font-semibold text-stone-800">{t.storeName}</span>
-              </div>
-              <p className="mt-1 text-[11px] text-stone-500 tabular-nums">MYR (RM) · {todayFormatted}</p>
-            </div>
-
-            {/* Navigation */}
-            <nav className="mt-5 space-y-1" aria-label="Primary Navigation">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                      active
-                        ? 'bg-[#0F5132] text-white shadow-xs'
-                        : 'text-stone-600 hover:bg-stone-100/80 hover:text-stone-900'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className={`h-4 w-4 ${active ? 'text-emerald-200' : 'text-stone-400'}`} />
-                      {item.label}
-                    </span>
-                    {item.badge !== undefined && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                          active
-                            ? 'bg-white/20 text-white'
-                            : item.badgeTone === 'red'
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
+    <div className="min-h-screen bg-zinc-50 text-zinc-950">
+      {/* Minimal Top Navigation Bar */}
+      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex h-14 max-w-[1120px] items-center justify-between gap-4 px-4 sm:px-6">
+          {/* Brand */}
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-zinc-950 text-[11px] font-bold text-white">
+              F
+            </span>
+            <span className="text-sm font-semibold tracking-tight text-zinc-950">FreshSense</span>
+            <span className="hidden text-xs text-zinc-300 sm:inline">/</span>
+            <span className="hidden text-xs text-zinc-500 sm:inline">Klang Valley Mini-Mart</span>
           </div>
 
-          {/* Sidebar Footer Controls */}
-          <div className="space-y-2 border-t border-stone-100 pt-4">
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
-            >
-              <Plus className="h-4 w-4" />
-              {t.quickAdd}
-            </button>
-            <button
+          {/* Primary 3-Tab Navigation (Desktop) */}
+          <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
+            {tabs.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-zinc-100 text-zinc-950'
+                      : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.count !== undefined && (
+                    <span className="rounded-full bg-zinc-900 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white tabular-nums">
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Header Actions */}
+          <div className="flex items-center gap-2">
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Reset demo data"
+              title="Reset demo data"
               onClick={store.resetDemoData}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-200 px-3 py-2 text-xs font-medium text-stone-500 transition-colors hover:bg-stone-50 hover:text-stone-700"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              {t.resetDemo}
-            </button>
+            </Button>
+            <Button variant="primary" onClick={() => setShowAddStock(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add Stock</span>
+            </Button>
           </div>
-        </aside>
-
-        {/* Main Content Area */}
-        <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
-          {/* Top Bar */}
-          <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-stone-200/80 bg-white/90 px-4 py-3 backdrop-blur-md sm:px-6">
-            {/* Mobile Brand */}
-            <div className="flex items-center gap-2 lg:hidden">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F5132] text-emerald-200">
-                <Leaf className="h-4 w-4" />
-              </div>
-              <span className="font-display text-sm font-extrabold text-stone-950">FreshSense</span>
-            </div>
-
-            {/* Global Quick Search */}
-            <div className="relative hidden flex-1 max-w-md sm:block">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-stone-400" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={globalSearch}
-                onChange={(e) => {
-                  setGlobalSearch(e.target.value);
-                  if (e.target.value.trim() && activeTab !== 'inventory') {
-                    setActiveTab('inventory');
-                  }
-                }}
-                placeholder={t.searchPlaceholder}
-                className="w-full rounded-lg border border-stone-200 bg-stone-50/70 py-1.5 pr-12 pl-9 text-xs text-stone-900 placeholder:text-stone-400 focus:border-emerald-600 focus:bg-white focus:outline-none"
-              />
-              <kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded border border-stone-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
-                Ctrl K
-              </kbd>
-            </div>
-
-            {/* Right Utility Actions */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={store.resetDemoData}
-                aria-label={t.resetDemo}
-                title={t.resetDemo}
-                className="inline-flex items-center justify-center rounded-lg border border-stone-200 bg-white p-1.5 text-stone-500 transition-colors hover:bg-stone-50 hover:text-stone-700 lg:hidden"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
-
-              <button
-                onClick={() => store.setLang(lang === 'zh' ? 'en' : 'zh')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700 transition-colors hover:bg-stone-50"
-                title="Switch Language / 切换语言"
-              >
-                <Globe className="h-3.5 w-3.5 text-emerald-700" />
-                {lang === 'zh' ? 'EN' : '中文'}
-              </button>
-
-              <button
-                onClick={() => setShowAddModal(true)}
-                aria-label={t.quickAdd}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F5132] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-900"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t.quickAdd}</span>
-              </button>
-            </div>
-          </header>
-
-          {/* Active Page View */}
-          <main className="mx-auto w-full max-w-[1220px] flex-1 p-4 sm:p-6">
-            {activeTab === 'overview' && (
-              <OverviewView
-                lang={lang}
-                kpis={kpis}
-                sortedActiveBatches={store.sortedActiveBatches}
-                recommendationsById={store.recommendationsById}
-                categorySummaries={store.categorySummaries}
-                topWastedSkus={store.topWastedSkus}
-                activities={state.activities}
-                onNavigate={setActiveTab}
-                onApplyMarkdown={store.applyMarkdown}
-                onApplyAll={store.applyAllRecommended}
-                onOpenWasteModal={setWasteModalBatch}
-                onOpenSimulator={(b) => setSimulatorBatchId(b.id)}
-              />
-            )}
-
-            {activeTab === 'markdown' && (
-              <MarkdownAdvisorView
-                lang={lang}
-                policy={state.policy}
-                pendingMarkdownBatches={store.pendingMarkdownBatches}
-                discountedBatches={store.discountedBatches}
-                recommendationsById={store.recommendationsById}
-                onChangePolicy={store.setPolicy}
-                onApplyMarkdown={store.applyMarkdown}
-                onApplyAll={store.applyAllRecommended}
-                onOpenSimulator={(b) => setSimulatorBatchId(b.id)}
-                onOpenPrintModal={setPrintBatches}
-                onMarkSoldOut={store.markSoldOut}
-              />
-            )}
-
-            {activeTab === 'audit' && (
-              <FastAuditView
-                lang={lang}
-                sortedActiveBatches={store.sortedActiveBatches}
-                recommendationsById={store.recommendationsById}
-                priorityAuditTotal={kpis.priorityAuditTotal}
-                priorityAuditDone={kpis.priorityAuditDone}
-                savedMinutesPerShift={kpis.savedMinutesPerShift}
-                onMarkAudited={store.markAudited}
-                onApplyMarkdown={store.applyMarkdown}
-                onMarkSoldOut={store.markSoldOut}
-                onOpenWasteModal={setWasteModalBatch}
-              />
-            )}
-
-            {activeTab === 'analytics' && (
-              <WasteAnalyticsView
-                lang={lang}
-                wasteHistory={state.wasteHistory}
-                dailyTrend14d={store.dailyTrend14d}
-                topWastedSkus={store.topWastedSkus}
-                kpis={kpis}
-              />
-            )}
-
-            {activeTab === 'inventory' && (
-              <InventoryLedgerView
-                lang={lang}
-                sortedActiveBatches={store.sortedActiveBatches}
-                recommendationsById={store.recommendationsById}
-                globalSearch={globalSearch}
-                onChangeGlobalSearch={setGlobalSearch}
-                onUpdateStock={store.updateBatchStock}
-                onApplyMarkdown={store.applyMarkdown}
-                onOpenSimulator={(b) => setSimulatorBatchId(b.id)}
-                onOpenWasteModal={setWasteModalBatch}
-                onOpenPrintModal={setPrintBatches}
-              />
-            )}
-          </main>
         </div>
-      </div>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-stone-200 bg-white/95 px-1 py-2 backdrop-blur-md lg:hidden">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`relative flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 text-[10px] font-semibold transition-colors ${
-                active ? 'text-[#0F5132]' : 'text-stone-500'
-              }`}
-            >
-              <Icon className="h-4.5 w-4.5" />
-              <span>{item.label}</span>
-              {item.badge !== undefined && (
-                <span className="absolute top-0 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white tabular-nums">
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Modals */}
-      {simulatorBatch && simulatorRec && (
-        <MarkdownSimulatorModal
-          batch={simulatorBatch}
-          rec={simulatorRec}
-          lang={lang}
-          onClose={() => setSimulatorBatchId(null)}
-          onApply={store.applyMarkdown}
-        />
-      )}
-
-      {wasteModalBatch && (
-        <LogWasteModal
-          batch={wasteModalBatch}
-          lang={lang}
-          onClose={() => setWasteModalBatch(null)}
-          onConfirm={store.logWaste}
-        />
-      )}
-
-      {showAddModal && (
-        <AddBatchModal
-          lang={lang}
-          onClose={() => setShowAddModal(false)}
-          onAdd={store.addBatch}
-        />
-      )}
-
-      {printBatches && (
-        <PrintLabelsModal
-          batches={printBatches}
-          lang={lang}
-          onClose={() => setPrintBatches(null)}
-        />
-      )}
-
-      {/* Subtle Crisp Toast */}
-      {toast && (
-        <div
-          role="status"
-          className={`animate-fs-toast fixed right-4 bottom-20 z-50 flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white shadow-lg lg:bottom-5 ${
-            toast.tone === 'warn'
-              ? 'bg-rose-700'
-              : toast.tone === 'info'
-                ? 'bg-stone-900'
-                : 'bg-[#0F5132]'
-          }`}
+        {/* Mobile Tab Strip */}
+        <nav
+          className="flex items-center gap-1 border-t border-zinc-100 px-4 py-1.5 md:hidden"
+          aria-label="Mobile navigation"
         >
-          {toast.tone === 'info' ? (
-            <Info className="h-4 w-4 shrink-0 text-stone-300" />
-          ) : (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
-          )}
-          <span>{toast.message}</span>
-        </div>
-      )}
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  active ? 'bg-zinc-900 text-white' : 'text-zinc-600'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.count !== undefined && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums ${
+                      active ? 'bg-white/20 text-white' : 'bg-zinc-200 text-zinc-800'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      {/* Focused Main Container */}
+      <main className="mx-auto max-w-[1120px] px-4 py-6 sm:px-6">
+        {activeTab === 'today' && (
+          <TodayQueueView
+            actionQueueBatches={store.actionQueueBatches}
+            pendingMarkdownBatches={store.pendingMarkdownBatches}
+            discountedBatches={store.discountedBatches}
+            recommendationsById={store.recommendationsById}
+            policy={state.policy}
+            kpis={kpis}
+            onChangePolicy={store.setPolicy}
+            onApplyMarkdown={store.applyMarkdown}
+            onApplyAll={store.applyAllRecommended}
+            onMarkAudited={store.markAudited}
+            onMarkSoldOut={store.markSoldOut}
+            onSelectBatch={(b) => setSelectedBatchId(b.id)}
+            onOpenWasteDialog={setWasteDialogBatch}
+            onOpenPrintDialog={setPrintDialogBatches}
+          />
+        )}
+
+        {activeTab === 'inventory' && (
+          <InventoryLedgerView
+            sortedActiveBatches={store.sortedActiveBatches}
+            recommendationsById={store.recommendationsById}
+            onUpdateStock={store.updateBatchStock}
+            onSelectBatch={(b) => setSelectedBatchId(b.id)}
+            onMarkAudited={store.markAudited}
+            onMarkSoldOut={store.markSoldOut}
+            onOpenWasteDialog={setWasteDialogBatch}
+            onOpenPrintDialog={setPrintDialogBatches}
+          />
+        )}
+
+        {activeTab === 'waste' && (
+          <Suspense
+            fallback={
+              <div className="rounded-lg border border-zinc-200 bg-white p-12 text-center text-xs text-zinc-400">
+                Loading waste report...
+              </div>
+            }
+          >
+            <WasteAnalyticsView
+              wasteHistory={state.wasteHistory}
+              dailyTrend14d={store.dailyTrend14d}
+              topWastedSkus={store.topWastedSkus}
+              kpis={kpis}
+            />
+          </Suspense>
+        )}
+      </main>
+
+      {/* Slide-Over Detail Sheet */}
+      <BatchDetailSheet
+        batch={selectedBatch}
+        rec={selectedRec}
+        onClose={() => setSelectedBatchId(null)}
+        onApplyMarkdown={store.applyMarkdown}
+        onUpdateStock={store.updateBatchStock}
+        onMarkAudited={store.markAudited}
+        onMarkSoldOut={store.markSoldOut}
+        onOpenWasteDialog={setWasteDialogBatch}
+        onOpenPrintDialog={setPrintDialogBatches}
+      />
+
+      {/* Focused Dialogs */}
+      <LogWasteDialog
+        batch={wasteDialogBatch}
+        onClose={() => setWasteDialogBatch(null)}
+        onConfirm={store.logWaste}
+      />
+
+      <AddStockDialog
+        open={showAddStock}
+        onClose={() => setShowAddStock(false)}
+        onAdd={store.addBatch}
+      />
+
+      <PrintTagsDialog
+        batches={printDialogBatches}
+        onClose={() => setPrintDialogBatches(null)}
+      />
+
+      <Toaster position="bottom-right" toastOptions={{ className: 'text-xs' }} />
     </div>
   );
 }

@@ -17,8 +17,7 @@ function makeItem(overrides: Partial<BatchItem> = {}): BatchItem {
     id: 'b-test',
     sku: 'MY-MILK-01',
     barcode: '9556123001018',
-    nameZh: 'Farm Fresh 纯鲜奶 1L',
-    nameEn: 'Farm Fresh Pure Fresh Milk 1L',
+    name: 'Farm Fresh Pure Fresh Milk 1L',
     brand: 'Farm Fresh',
     category: 'milk',
     zone: 'chiller_a1',
@@ -123,8 +122,7 @@ describe('expiryEngine', () => {
         id: 'w1',
         dateIso: '2026-12-20',
         sku: 'MY-BRD-01',
-        nameZh: 'Gardenia 原味白面包',
-        nameEn: 'Gardenia Original Classic',
+        name: 'Gardenia Original Classic 400g',
         brand: 'Gardenia',
         category: 'bread',
         unitsWasted: 10,
@@ -136,8 +134,7 @@ describe('expiryEngine', () => {
         id: 'w2',
         dateIso: '2026-12-21',
         sku: 'MY-MLK-01',
-        nameZh: 'Farm Fresh 纯鲜奶 1L',
-        nameEn: 'Farm Fresh Pure Milk 1L',
+        name: 'Farm Fresh Pure Fresh Milk 1L',
         brand: 'Farm Fresh',
         category: 'milk',
         unitsWasted: 6,
@@ -151,7 +148,6 @@ describe('expiryEngine', () => {
     expect(ranked[1].sku).toBe('MY-BRD-01');
 
     const csv = buildWasteReportCsv(records, ranked);
-    expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain('MY-MLK-01');
     expect(csv).toContain('Gardenia');
   });

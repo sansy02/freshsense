@@ -4,11 +4,9 @@ export type UrgencyLevel = 'expired' | 'critical' | 'warning' | 'watch' | 'fresh
 
 export type MarkdownPolicy = 'conservative' | 'balanced' | 'zero_waste';
 
-export type Language = 'zh' | 'en';
-
 export type StoreZone = 'chiller_a1' | 'chiller_a2' | 'bakery_b1' | 'aisle_c1';
 
-export type ActiveTab = 'overview' | 'markdown' | 'audit' | 'analytics' | 'inventory';
+export type ActiveTab = 'today' | 'inventory' | 'waste';
 
 export type WasteReason = 'late_markdown' | 'overstock' | 'missed_check' | 'damaged';
 
@@ -16,8 +14,7 @@ export interface BatchItem {
   id: string;
   sku: string;
   barcode: string;
-  nameZh: string;
-  nameEn: string;
+  name: string;
   brand: string;
   category: Category;
   zone: StoreZone;
@@ -65,17 +62,14 @@ export interface MarkdownRecommendation {
   projectedSalvageRm: number;
   totalExpectedRevenueRm: number;
   avoidedWasteCostRm: number;
-  confidence: 'high' | 'medium' | 'low';
-  reasonZh: string;
-  reasonEn: string;
+  reason: string;
 }
 
 export interface WasteRecord {
   id: string;
   dateIso: string;
   sku: string;
-  nameZh: string;
-  nameEn: string;
+  name: string;
   brand: string;
   category: Category;
   unitsWasted: number;
@@ -88,8 +82,7 @@ export interface SalvageRecord {
   id: string;
   dateIso: string;
   sku: string;
-  nameZh: string;
-  nameEn: string;
+  name: string;
   category: Category;
   unitsSaved: number;
   discountPct: number;
@@ -98,8 +91,7 @@ export interface SalvageRecord {
 
 export interface TopWastedSkuSummary {
   sku: string;
-  nameZh: string;
-  nameEn: string;
+  name: string;
   brand: string;
   category: Category;
   totalUnitsWasted: number;
@@ -107,8 +99,7 @@ export interface TopWastedSkuSummary {
   totalRetailLossRm: number;
   primaryReason: WasteReason;
   recommendedOrderDeltaPct: number;
-  suggestionZh: string;
-  suggestionEn: string;
+  suggestion: string;
 }
 
 export interface CategorySummary {
@@ -124,11 +115,29 @@ export interface CategorySummary {
   expiredCount: number;
 }
 
-export interface ActivityEvent {
-  id: string;
-  timestampIso: string;
-  type: 'markdown' | 'audit' | 'waste' | 'sold_out' | 'restock';
-  summaryZh: string;
-  summaryEn: string;
-  amountRm?: number;
-}
+export const CATEGORY_LABELS: Record<Category, string> = {
+  milk: 'Milk',
+  bread: 'Bread',
+  yogurt: 'Yogurt',
+  packaged: 'Packaged',
+};
+
+export const ZONE_LABELS: Record<StoreZone, string> = {
+  chiller_a1: 'Chiller A1 · Milk',
+  chiller_a2: 'Chiller A2 · Yogurt',
+  bakery_b1: 'Bakery B1 · Bread',
+  aisle_c1: 'Aisle C1 · Packaged',
+};
+
+export const WASTE_REASON_LABELS: Record<WasteReason, string> = {
+  late_markdown: 'Late markdown',
+  overstock: 'Overstock',
+  missed_check: 'Missed check',
+  damaged: 'Damaged',
+};
+
+export const POLICY_LABELS: Record<MarkdownPolicy, { label: string; hint: string }> = {
+  conservative: { label: 'Margin First', hint: 'Max 40% off' },
+  balanced: { label: 'Balanced', hint: 'Max 50% off' },
+  zero_waste: { label: 'Clear Fast', hint: 'Max 60% off' },
+};

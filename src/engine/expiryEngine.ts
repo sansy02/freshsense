@@ -73,6 +73,26 @@ export function formatRm(amount: number): string {
   return `RM ${safe.toFixed(2)}`;
 }
 
+export function formatExpiryShort(hoursRemaining: number): string {
+  if (hoursRemaining <= 0) {
+    const overdue = Math.max(1, Math.round(Math.abs(hoursRemaining)));
+    return `Expired ${overdue}h ago`;
+  }
+  if (hoursRemaining < 24) {
+    return `${Math.max(1, Math.round(hoursRemaining))}h left`;
+  }
+  const days = Math.floor(hoursRemaining / 24);
+  const remH = Math.round(hoursRemaining % 24);
+  if (days <= 3 && remH > 0) return `${days}d ${remH}h left`;
+  return `${days}d left`;
+}
+
+export function formatDateShort(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-MY', { day: 'numeric', month: 'short' });
+}
+
 export function getHoursRemaining(expiryIso: string, nowMs: number = Date.now()): number {
   const expiryMs = new Date(expiryIso).getTime();
   if (!Number.isFinite(expiryMs)) return 0;
@@ -102,10 +122,6 @@ export function getUrgencyPriority(urgency: UrgencyLevel): number {
   }
 }
 
-/**
- * Shoppers tend to avoid full-price fresh goods that are close to expiry
- * (reaching for fresher dates at the back of the chiller/shelf).
- */
 function getNaturalDemandMultiplier(hoursRemaining: number): number {
   if (hoursRemaining <= 16) return 0.45;
   if (hoursRemaining <= 28) return 0.58;
@@ -114,9 +130,6 @@ function getNaturalDemandMultiplier(hoursRemaining: number): number {
   return 1.0;
 }
 
-/**
- * Deterministic demand-elasticity simulation for a given discount percentage.
- */
 export function simulateMarkdown(
   item: BatchItem,
   discountPct: number,
@@ -149,12 +162,10 @@ export function simulateMarkdown(
   const safeVelocity = Math.max(0.2, item.dailyVelocity);
   const d = clampedDiscount / 100;
 
-  // Baseline (no discount) for avoided waste computation
   const baselineVelocity = safeVelocity * baseMultiplier;
   const baselineSold = Math.min(item.quantity, Math.round(baselineVelocity * effectiveDays));
   const baselineWaste = Math.max(0, item.quantity - baselineSold);
 
-  // Discounted demand lift (superlinear boost at clear psychological tiers like 30%-50%)
   const discountLift = d === 0 ? 1 : 1 + d * config.elasticity * (1 + 0.55 * d);
   const boostedDailyVelocity = Number((baselineVelocity * discountLift).toFixed(2));
   const projectedSoldUnits = Math.min(
@@ -183,9 +194,6 @@ export function simulateMarkdown(
   };
 }
 
-/**
- * Computes an explainable AI Markdown Recommendation for a batch item.
- */
 export function computeMarkdownRecommendation(
   item: BatchItem,
   policy: MarkdownPolicy = 'balanced',
@@ -195,10 +203,8 @@ export function computeMarkdownRecommendation(
   const daysRemaining = Number((hoursRemaining / 24).toFixed(1));
   const urgency = getUrgencyLevel(hoursRemaining);
   const config = CATEGORY_MODEL[item.category];
-
   const baseline = simulateMarkdown(item, 0, nowMs);
 
-  // Expired or empty stock
   if (urgency === 'expired' || item.quantity <= 0) {
     return {
       batchId: item.id,
@@ -217,19 +223,13 @@ export function computeMarkdownRecommendation(
       projectedSalvageRm: 0,
       totalExpectedRevenueRm: 0,
       avoidedWasteCostRm: 0,
-      confidence: 'high',
-      reasonZh:
+      reason:
         urgency === 'expired'
-          ? '批次已过保质期，禁止降价销售，请立即下架并记录报损。'
-          : '当前批次无剩余库存。',
-      reasonEn:
-        urgency === 'expired'
-          ? 'Batch has expired. Remove from shelf immediately and log waste.'
+          ? 'Past expiry date. Pull from shelf immediately and log as waste.'
           : 'No remaining stock in this batch.',
     };
   }
 
-  // Compute Risk Score (0-100) combining time pressure, projected waste share, and perishability
   const wasteShare = item.quantity > 0 ? baseline.projectedWasteUnits / item.quantity : 0;
   const timeFactor =
     hoursRemaining <= 24
@@ -241,10 +241,11 @@ export function computeMarkdownRecommendation(
           : hoursRemaining <= 168
             ? 0.36
             : 0.08;
-  const rawRisk = (timeFactor * 58 + wasteShare * 42) * config.perishabilityWeight;
-  const riskScore = Math.max(0, Math.min(99, Math.round(rawRisk)));
+  const riskScore = Math.max(
+    0,
+    Math.min(99, Math.round((timeFactor * 58 + wasteShare * 42) * config.perishabilityWeight)),
+  );
 
-  // Check if within markdown consideration horizon
   const inHorizon =
     hoursRemaining <= config.markdownHorizonHours ||
     (hoursRemaining <= 168 && wasteShare >= 0.45);
@@ -253,16 +254,15 @@ export function computeMarkdownRecommendation(
   const maxDiscount = POLICY_MAX_DISCOUNT[policy];
 
   let bestSim = baseline;
-  let bestScore = baseline.expectedRevenueRm - baseline.projectedWasteUnits * item.unitCost * wastePenalty;
+  let bestScore =
+    baseline.expectedRevenueRm - baseline.projectedWasteUnits * item.unitCost * wastePenalty;
 
   if (inHorizon && (baseline.projectedWasteUnits > 0 || hoursRemaining <= 30)) {
     for (const candidate of CANDIDATE_DISCOUNTS) {
       if (candidate === 0 || candidate > maxDiscount) continue;
-      // Avoid deep >35% discounts when more than 3 days remain unless zero_waste & severe overstock
       if (hoursRemaining > 72 && candidate > 30 && policy !== 'zero_waste') continue;
 
       const sim = simulateMarkdown(item, candidate, nowMs);
-      // Small operational label-change friction cost (RM 1.50) prevents noisy tiny recommendations
       const score =
         sim.expectedRevenueRm - sim.projectedWasteUnits * item.unitCost * wastePenalty - 1.5;
 
@@ -272,7 +272,6 @@ export function computeMarkdownRecommendation(
       }
     }
 
-    // For critical ≤24h items with remaining projected waste, ensure at least a clear tier
     if (bestSim.discountPct === 0 && hoursRemaining <= 24 && baseline.projectedWasteUnits > 0) {
       const fallbackTier = policy === 'conservative' ? 25 : policy === 'balanced' ? 35 : 50;
       bestSim = simulateMarkdown(item, fallbackTier, nowMs);
@@ -290,34 +289,14 @@ export function computeMarkdownRecommendation(
   const isBundleSuggested =
     bestSim.discountPct >= 45 && item.quantity >= 6 && hoursRemaining <= 36;
 
-  const confidence: 'high' | 'medium' | 'low' =
-    urgency === 'critical' || (needsMarkdown && wasteShare >= 0.35)
-      ? 'high'
-      : needsMarkdown
-        ? 'medium'
-        : 'low';
-
-  const timeLabelZh =
-    hoursRemaining < 24
-      ? `${Math.max(1, Math.round(hoursRemaining))} 小时`
-      : `${Math.max(1, Math.round(daysRemaining))} 天`;
-  const timeLabelEn =
+  const timeLabel =
     hoursRemaining < 24
       ? `${Math.max(1, Math.round(hoursRemaining))}h`
       : `${Math.max(1, Math.round(daysRemaining))}d`;
 
-  let reasonZh: string;
-  let reasonEn: string;
-
-  if (needsMarkdown) {
-    const bundleNoteZh = isBundleSuggested ? '（可标「买一送一」加速清货）' : '';
-    const bundleNoteEn = isBundleSuggested ? ' (or Buy 1 Free 1 bundle)' : '';
-    reasonZh = `剩余 ${timeLabelZh}，现有 ${item.quantity} 件按当前流速预计滞销 ${baseline.projectedWasteUnits} 件；建议降价 ${bestSim.discountPct}% 至 ${formatRm(bestSim.discountedPrice)}${bundleNoteZh}，预计多售出 ${extraUnitsSaved} 件并挽回 ${formatRm(bestSim.avoidedWasteCostRm)} 成本损耗。`;
-    reasonEn = `${timeLabelEn} left — ${baseline.projectedWasteUnits} of ${item.quantity} units risk expiring unsold. Apply -${bestSim.discountPct}% to ${formatRm(bestSim.discountedPrice)}${bundleNoteEn} to move +${extraUnitsSaved} units and avoid ${formatRm(bestSim.avoidedWasteCostRm)} in waste cost.`;
-  } else {
-    reasonZh = `剩余 ${timeLabelZh}，按日均销量 ${item.dailyVelocity} 件预计可按原价自然售罄，暂无需降价。`;
-    reasonEn = `${timeLabelEn} left — normal velocity (${item.dailyVelocity}/day) is sufficient to clear stock at full price.`;
-  }
+  const reason = needsMarkdown
+    ? `${timeLabel} left with ${baseline.projectedWasteUnits} of ${item.quantity} units likely to go unsold at full price. Marking down ${bestSim.discountPct}% to ${formatRm(bestSim.discountedPrice)}${isBundleSuggested ? ' (or Buy 1 Free 1)' : ''} is projected to sell +${extraUnitsSaved} more units and save ${formatRm(bestSim.avoidedWasteCostRm)} in cost.`
+    : `${timeLabel} left. Current sales pace (${item.dailyVelocity}/day) is enough to sell through at full price.`;
 
   return {
     batchId: item.id,
@@ -336,15 +315,10 @@ export function computeMarkdownRecommendation(
     projectedSalvageRm,
     totalExpectedRevenueRm: bestSim.expectedRevenueRm,
     avoidedWasteCostRm: bestSim.avoidedWasteCostRm,
-    confidence,
-    reasonZh,
-    reasonEn,
+    reason,
   };
 }
 
-/**
- * Single-pass category risk aggregation.
- */
 export function summarizeCategories(
   items: BatchItem[],
   recommendationsById: Map<string, MarkdownRecommendation>,
@@ -393,14 +367,10 @@ export function summarizeCategories(
   return categories.map((c) => map.get(c)!);
 }
 
-/**
- * Aggregates waste history to identify top wasted SKUs and generate actionable AI restock advice.
- */
 export function analyzeTopWastedSkus(wasteHistory: WasteRecord[]): TopWastedSkuSummary[] {
   interface Accumulator {
     sku: string;
-    nameZh: string;
-    nameEn: string;
+    name: string;
     brand: string;
     category: Category;
     totalUnitsWasted: number;
@@ -416,8 +386,7 @@ export function analyzeTopWastedSkus(wasteHistory: WasteRecord[]): TopWastedSkuS
     if (!acc) {
       acc = {
         sku: record.sku,
-        nameZh: record.nameZh,
-        nameEn: record.nameEn,
+        name: record.name,
         brand: record.brand,
         category: record.category,
         totalUnitsWasted: 0,
@@ -455,27 +424,18 @@ export function analyzeTopWastedSkus(wasteHistory: WasteRecord[]): TopWastedSkuS
             ? -5
             : -10;
 
-    let suggestionZh: string;
-    let suggestionEn: string;
-
-    if (primaryReason === 'overstock') {
-      suggestionZh = `周中进货偏多，建议单次订货量下调 ${Math.abs(recommendedOrderDeltaPct)}%，预计月省 ${formatRm(acc.totalCostLossRm * 1.4)}。`;
-      suggestionEn = `Consistent mid-week overstock. Trim replenishment order by ${Math.abs(recommendedOrderDeltaPct)}% to save ~${formatRm(acc.totalCostLossRm * 1.4)}/mo.`;
-    } else if (primaryReason === 'late_markdown') {
-      suggestionZh = `降价触发偏晚，建议将自动预警提前至剩余 48 小时并启用 30% 首轮折扣。`;
-      suggestionEn = `Markdown applied too late. Trigger first 30% discount at 48h remaining to clear stock earlier.`;
-    } else if (primaryReason === 'missed_check') {
-      suggestionZh = `货架深处批次漏检率高，建议补货严格执行 FEFO（先到期先陈列）并纳入每日必检。`;
-      suggestionEn = `Back-of-shelf batches missed during manual checks. Enforce FEFO facing and keep on daily audit list.`;
-    } else {
-      suggestionZh = `冷链/包装破损占比偏高，建议检查冷藏温度与收货验货环节。`;
-      suggestionEn = `Higher packaging/cold-chain damage rate. Inspect receiving condition and chiller temperature.`;
-    }
+    const suggestion =
+      primaryReason === 'overstock'
+        ? `Cut mid-week order by ${Math.abs(recommendedOrderDeltaPct)}% (~${formatRm(acc.totalCostLossRm * 1.4)}/mo saved)`
+        : primaryReason === 'late_markdown'
+          ? 'Start 30% markdown 48h before expiry'
+          : primaryReason === 'missed_check'
+            ? 'Move older dates to front of shelf (FEFO)'
+            : 'Inspect cold-chain handling on delivery';
 
     results.push({
       sku: acc.sku,
-      nameZh: acc.nameZh,
-      nameEn: acc.nameEn,
+      name: acc.name,
       brand: acc.brand,
       category: acc.category,
       totalUnitsWasted: acc.totalUnitsWasted,
@@ -483,17 +443,13 @@ export function analyzeTopWastedSkus(wasteHistory: WasteRecord[]): TopWastedSkuS
       totalRetailLossRm: Number(acc.totalRetailLossRm.toFixed(2)),
       primaryReason,
       recommendedOrderDeltaPct,
-      suggestionZh,
-      suggestionEn,
+      suggestion,
     });
   }
 
   return results.sort((a, b) => b.totalCostLossRm - a.totalCostLossRm);
 }
 
-/**
- * Generates an RFC-4180 compliant UTF-8 BOM CSV string for Excel export.
- */
 export function buildWasteReportCsv(
   wasteHistory: WasteRecord[],
   topSkus: TopWastedSkuSummary[],
@@ -505,23 +461,22 @@ export function buildWasteReportCsv(
   };
 
   const lines: string[] = [
-    '=== FreshSense Waste Summary by SKU (RM) ===',
-    ['SKU', 'Product (ZH)', 'Product (EN)', 'Brand', 'Category', 'Units Wasted', 'Cost Loss (RM)', 'Retail Loss (RM)', 'Primary Cause', 'AI Restock Suggestion'].join(','),
+    'FreshSense Waste Summary by SKU (MYR)',
+    ['SKU', 'Product', 'Brand', 'Category', 'Units Wasted', 'Cost Loss (RM)', 'Retail Loss (RM)', 'Primary Cause', 'Recommended Action'].join(','),
   ];
 
   for (const sku of topSkus) {
     lines.push(
       [
         sku.sku,
-        sku.nameZh,
-        sku.nameEn,
+        sku.name,
         sku.brand,
         sku.category,
         sku.totalUnitsWasted,
         sku.totalCostLossRm.toFixed(2),
         sku.totalRetailLossRm.toFixed(2),
         sku.primaryReason,
-        sku.suggestionZh,
+        sku.suggestion,
       ]
         .map(escapeCsv)
         .join(','),
@@ -529,9 +484,9 @@ export function buildWasteReportCsv(
   }
 
   lines.push('');
-  lines.push('=== Detailed Waste Log ===');
+  lines.push('Detailed Waste Log');
   lines.push(
-    ['Date', 'SKU', 'Product (ZH)', 'Category', 'Units Wasted', 'Cost Loss (RM)', 'Retail Loss (RM)', 'Reason'].join(','),
+    ['Date', 'SKU', 'Product', 'Category', 'Units Wasted', 'Cost Loss (RM)', 'Retail Loss (RM)', 'Reason'].join(','),
   );
 
   for (const row of wasteHistory) {
@@ -539,7 +494,7 @@ export function buildWasteReportCsv(
       [
         row.dateIso,
         row.sku,
-        row.nameZh,
+        row.name,
         row.category,
         row.unitsWasted,
         row.costLossRm.toFixed(2),
@@ -551,5 +506,5 @@ export function buildWasteReportCsv(
     );
   }
 
-  return '\uFEFF' + lines.join('\r\n');
+  return lines.join('\r\n');
 }
